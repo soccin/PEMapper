@@ -39,7 +39,7 @@ Run from the directory you want the output in.
 One sample, from one or more FASTQ directories:
 
 ```bash
-./pipe.sh [-s SAMPLENAME] [-t TAG] [-b BWAFLAG] GENOME SAMPLEDIR [SAMPLEDIR ...]
+./pipe.sh [-s SAMPLENAME] [-t TAG] [-b BWAFLAG] [-L] GENOME SAMPLEDIR [SAMPLEDIR ...]
 ./pipe.sh -g                     # list genomes
 ```
 
@@ -47,10 +47,33 @@ A set of samples from a tab-delimited mapping file (column 2 is the
 sample name, column 4 the FASTQ directory):
 
 ```bash
-./runPEMapperMultiDirectories.sh [-t TAG] GENOME MAPPING_FILE
+./runPEMapperMultiDirectories.sh [-t TAG] [-L] GENOME MAPPING_FILE
 ```
 
 Set `PEMAP_DRYRUN=1` to print the `sbatch` lines and submit nothing.
+
+## QUEUES
+
+By default every job fits the 3-hour queues: `cmobic_short` (2:55) for
+bwa, sorting, merging, the picard metrics and MarkDuplicates. Those
+steps move to `cmobic_cpu` with a 3-day limit only when the input is
+large:
+
+- bwa and the per-pair sort: when the pair's gzipped R1+R2 is over
+  `PEMAP_LONG_PAIR_GB` (default 6 GiB)
+- merge, metrics and MarkDuplicates: when the sample's gzipped FASTQ
+  total is over `PEMAP_LONG_SAMPLE_GB` (default 40 GiB)
+
+`-L` sends all of them to `cmobic_cpu` regardless of size; use it for WGS.
+
+Every run writes `out___M/<genome>/<sample>/RUNSTATS.tsv`, one row per
+job with its input size and elapsed time, so the thresholds can be
+checked against real runs:
+
+```bash
+awk 'NR==1 || FNR>1' out___*/*/*/RUNSTATS.tsv   # pool a batch
+bin/runStats.sh SLURM.PEMAP/<rundir>            # or one run, by hand
+```
 
 ## DID IT WORK?
 

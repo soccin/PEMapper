@@ -89,19 +89,23 @@ adds it without a rebuild.
 Single sample (one or more FASTQ directories):
 
 ```bash
-./pipe.sh [-s SAMPLENAME] [-t TAG] [-b BWAFLAG] GENOME SAMPLEDIR [SAMPLEDIR ...]
+./pipe.sh [-s SAMPLENAME] [-t TAG] [-b BWAFLAG] [-L] GENOME SAMPLEDIR [SAMPLEDIR ...]
 ./pipe.sh -g                     # list genomes in lib/genomes
 ```
 
 - `SAMPLENAME` defaults to `basename SAMPLEDIR`.
 - `-b X` appends `-X` to `BWA_OPTS` (which starts as `-M`).
+- `-L` puts every heavy step in the `LONG` (3-day) class whatever the
+  input size; see "Time classes and run statistics".
 - Multiple sample dirs may be passed as separate args or `;`-separated.
 
 Batch over a mapping file:
 
 ```bash
-./runPEMapperMultiDirectories.sh [-t TAG] GENOME MAPPING_FILE
+./runPEMapperMultiDirectories.sh [-t TAG] [-L] GENOME MAPPING_FILE
 ```
+
+`-L` is passed through to every `pipe.sh` call.
 
 The mapping file is tab-delimited; column 2 is the sample name and column 4
 is the FASTQ directory. One `pipe.sh` invocation per distinct sample, with
@@ -258,9 +262,11 @@ under `/bin/sh`.
   (`-t 3-00:00:00`). All three are overridable with `PEMAP_PARTITION_*`
   and `PEMAP_TIME_*`; `PEMAP_TIME_OVERRIDE` replaces the walltime for
   every job. `EnforcePartLimits=ALL`, so an over-limit job is rejected at
-  submit, not queued. `bwa mem` and the picard sort/merge/MD steps are
-  `LONG` because they can exceed 3h on a full WGS lane; `cutadapt` is
-  `MEDIUM`; transpose and `rm -rf` are `SHORT`.
+  submit, not queued. `QRUN` only maps a class to a partition; `pipe.sh`
+  picks the class. `bwa mem` and the picard sort/merge/stats/MD steps are
+  `MEDIUM` unless their input is large or `-L` was given (see "Time
+  classes and run statistics"); `cutadapt` is always `MEDIUM`; transpose,
+  `rm -rf` and the status job are `SHORT`.
 - `QRUN` sets the global `JOBID` on return and appends it to
   `PEMAP_ALL_IDS`.
 
@@ -284,10 +290,59 @@ time and threads it forward explicitly:
 - `__07b_CLEANUP` holds on `$MD_ID`
 - `__08__STATUS` holds `HOLDANY` on `$PEMAP_ALL_IDS`
 
-Job names are therefore only for `squeue` legibility, **with one
-exception**: `bin/checkRun.sh` matches `__08__STATUS` by name to keep the
-status job out of the run's own totals. Renaming that job silently breaks
-the report.
+Job names are therefore only for `squeue` legibility, **with two
+exceptions**: `bin/checkRun.sh` and `bin/runStats.sh` match
+`__08__STATUS` by name to keep the status job out of the run's own
+totals, and `bin/runStats.sh` matches every sacct record to its
+`jobs.tsv` name (see below). Renaming a job silently breaks both.
+
+### Time classes and run statistics
+
+The heavy steps take their class from their input size, measured at
+submit as gzipped FASTQ bytes (R1+R2, `stat -L`):
+
+| Steps | Sized by | `LONG` when over |
+|---|---|---|
+| `MAP_02` bwa, `MAP_03` read-group sort | the pair | `PEMAP_LONG_PAIR_GB`, default 6 GiB |
+| `04__MERGE`, `05__STATS.as`, `05__STATS`, `05__MD` | the whole sample | `PEMAP_LONG_SAMPLE_GB`, default 40 GiB |
+
+Below the threshold they are `MEDIUM` (`cmobic_short`, 2:55). `-L` makes
+all of them `LONG` (`cmobic_cpu`, 3 days). `MAP_01` clip is always
+`MEDIUM` and 06-08 are always `SHORT`. Thresholds are whole GiB;
+anything else aborts `pipe.sh`.
+
+Before `feat/walltime-01` every heavy step was `LONG`, sized for a full
+WGS lane. PEMapper rarely sees WGS, and a test sample of a few thousand
+reads sat in `PENDING (Priority)` behind 3-day requests. The defaults come from
+sample HCC9_T (2026-09-02, WES, 15 GiB gzipped in 6 pairs, logs in
+`/data1/core001/work/bic/socci/Pipelines/PEMapper/SLURM.PEMAP/20260902_205523_1962254_HCC9_T`):
+bwa 46-49 min per 2.5 GiB pair at 8 threads (about 19 min/GiB), sort 9
+min, merge 29 min, alignment metrics 19 min, MarkDuplicates 38 min.
+6 and 40 GiB leave about 1.5x headroom under 2:55. How long `MAP_01`
+takes on a large pair has not been measured.
+
+The thresholds are meant to be retuned from data, so every run records
+it:
+
+- `QRUN` writes each job's class and the global `PEMAP_JOB_BYTES` as
+  columns 4 and 5 of `jobs.tsv`. `pipe.sh` sets `PEMAP_JOB_BYTES` to the
+  pair size inside the FASTQ loop and to the sample size after it.
+  `checkRun.sh` reads only columns 1-3.
+- `__08__STATUS` runs `bin/runStats.sh` and then `checkRun.sh`, in that
+  order, so the job's exit status is still `checkRun.sh`'s verdict.
+  `runStats.sh` writes `RUNSTATS.tsv` next to `RUNSTATUS.txt`: one row
+  per job with step, class, input bytes, partition, time limit, CPUs,
+  requested memory, elapsed seconds, MaxRSS, state and node. It lives in
+  the output tree because sacct purges.
+- Pool a batch with `awk 'NR==1 || FNR>1' out___*/*/*/RUNSTATS.tsv`, or
+  run `bin/runStats.sh` by hand on run directories (same argument rules
+  as `checkRun.sh`).
+- **Slurm job ids are reused.** On 2026-12-11, `sacct -j` on the ids of
+  the 2026-09-02 HCC9_T run returned other users' November jobs, and an
+  array task whose raw id matched. `runStats.sh` therefore queries with
+  `-D` and keeps only the record whose `JobName` equals the `jobs.tsv`
+  name; anything else prints as `-`. `checkRun.sh` does **not** do this
+  yet, so on an old run it can report a stranger's job state.
 
 ### Data flow
 
@@ -330,7 +385,7 @@ Output goes to `out___<BWATAG>[__NoClip]/<GENOME_NAME>/<SAMPLENAME>/`, where
 so the same sample mapped against two references does not collide. A path to a
 one-off config puts the *filename* there, not a catalog name. Products are
 `<S>___MD.bam`, `___MD.txt`, `___AS.txt`, `___ASt.txt` (transposed),
-`___INS.txt`, `___INSHist.pdf`, plus `RUNSTATUS.txt`.
+`___INS.txt`, `___INSHist.pdf`, plus `RUNSTATUS.txt` and `RUNSTATS.tsv`.
 
 ### Run artifacts
 
@@ -341,8 +396,8 @@ before the first `QRUN`. One directory per run, holding:
 |---|---|---|
 | `<jobid>.out` | Slurm `-o` | job stdout+stderr, ending in `#PEMAP_EXIT=<rc>` |
 | `<jobid>.cmd` | `QRUN` | the resolved `sbatch` line; `--wrap` leaves no script artifact |
-| `jobs.tsv` | `QRUN` | `JOBID<TAB>JOBNAME<TAB>LOG`, one line per submitted job |
-| `RUNINFO` | `pipe.sh` | sample, tag, genome, version, scratch, cwd, command line, `OUTDIR`, `SUBMIT_COMPLETE` |
+| `jobs.tsv` | `QRUN` | `JOBID<TAB>JOBNAME<TAB>LOG<TAB>CLASS<TAB>INPUT_BYTES`, one line per submitted job; runs from before `feat/walltime-01` have only the first three |
+| `RUNINFO` | `pipe.sh` | sample, tag, genome, version, scratch, cwd, command line, `OUTDIR`, `FORCE_LONG`, both size thresholds, `SAMPLE_BYTES`, `SAMPLE_CLASS`, `SUBMIT_COMPLETE` |
 
 The old layout recomputed `SLURM.PEMAP/$D2/$D1/$$` from a fresh timestamp
 on **every** `QRUN` call, so one run's logs scattered across several
@@ -472,7 +527,12 @@ Read from the environment, not from flags:
   partition `cpu` denies `core001`, so `-p` is always explicit.
 - `PEMAP_PARTITION_SHORT` / `_MEDIUM` / `_LONG`, `PEMAP_TIME_SHORT` /
   `_MEDIUM` / `_LONG`, `PEMAP_TIME_OVERRIDE`.
+- `PEMAP_LONG_PAIR_GB` / `PEMAP_LONG_SAMPLE_GB` -- whole GiB of gzipped
+  FASTQ above which the per-pair / per-sample heavy steps go `LONG`;
+  default 6 and 40.
 - `PEMAP_RUNDIR` -- log and manifest directory; `pipe.sh` sets it.
+- `PEMAP_JOB_BYTES` -- input bytes `QRUN` records in `jobs.tsv`;
+  `pipe.sh` sets it.
 - `PEMAP_DRYRUN` -- non-empty: print the `sbatch` lines, submit nothing,
   hand back fake ids from 1000001. `RUNINFO` records `DRYRUN=yes` and
   `checkRun.sh` skips such runs rather than reporting them.
@@ -566,8 +626,9 @@ BAM's `@PG` record.
   The last two went over in a second sweep (`ca53e56`). Everything left in
   `bin/` is reachable from `pipe.sh` except the standalone tools a user
   runs by hand, `downsampleBam.sh` and `qcReport` (with its payload
-  `qcReport.py`), and `mkVenv` for setup. `checkRun.sh` is both: the
-  `__08__STATUS` job runs it, and users run it by hand.
+  `qcReport.py`), and `mkVenv` for setup. `checkRun.sh` and
+  `runStats.sh` are both: the `__08__STATUS` job runs them, and users
+  run them by hand.
 - `bin/picardV2` and `bin/picard.local` are now byte-identical apart from
   two blank lines, since `picardV2`'s `LSF` branch was removed. Collapsing
   them to one wrapper means editing four `pipe.sh` call sites; not done.

@@ -9,7 +9,29 @@ Tool and reference versions are in `VERSIONS.md`. Open work is in
 
 ## Unreleased
 
+### Changed
+
+- **Heavy steps default to the 3-hour queue.** bwa, the per-pair sort,
+  merge, the picard metrics and MarkDuplicates were all `LONG`
+  (`cmobic_cpu`, 3 days), sized for a full WGS lane, so even a tiny test
+  sample queued behind 3-day requests. They are now `MEDIUM`
+  (`cmobic_short`, 2:55) unless a pair's gzipped FASTQ is over
+  `PEMAP_LONG_PAIR_GB` (6 GiB) or the sample's is over
+  `PEMAP_LONG_SAMPLE_GB` (40 GiB). Thresholds come from the HCC9_T WES
+  run of 2026-09-02, where the longest job took 49 minutes.
+- `jobs.tsv` gains two columns, `CLASS` and `INPUT_BYTES`. `checkRun.sh`
+  still reads only the first three.
+
 ### Added
+
+- **`-L` on `pipe.sh` and `runPEMapperMultiDirectories.sh`** puts every
+  heavy step in `LONG` whatever the input size. Use it for WGS.
+- **Run statistics `bin/runStats.sh`.** The `__08__STATUS` job writes
+  `RUNSTATS.tsv` next to `RUNSTATUS.txt`: per job, the step, class,
+  input bytes, partition, time limit, CPUs, memory requested, elapsed
+  seconds, MaxRSS, state and node, for retuning the thresholds. It
+  matches sacct records by job name as well as id, since Slurm reuses
+  ids after sacct purges a run.
 
 - **Genome config `human_GRCh38`**, the GDC `GRCh38.d1.vd1` reference at
   `H.sapiens/GRCh38.d1.vd1`, with a bwa 0.7.19 index built locally.
