@@ -61,6 +61,21 @@ repeat. Fix: also match sacct `Submit` time against the run directory's
 than a FATAL message. Unlikely in practice: a missing R1 or R2 is
 already fatal earlier in the loop.
 
+**#13 `checkRun.sh` has no guard against reused job ids** · `bug`
+`medium` — It queries `sacct -X -j` with the `jobs.tsv` ids and takes
+whatever record comes back. Once sacct purges a run, those ids can
+belong to another user's jobs (seen 2026-12-11 on the 2026-09-02 HCC9_T
+run), so checking an old run can report a stranger's job state. Fix:
+the same `-D` plus `JobName` match `runStats.sh` uses; better, move the
+sacct query into one helper both scripts source so they cannot drift.
+
+**#14 A walltime kill does not suggest `-L`** · `enhancement` `low` —
+With the heavy steps in the 2:55 `MEDIUM` class by default, a sample
+that is small on disk but slow (WGS split into many small pairs, a
+slow genome) can hit the limit. `checkRun.sh` reports `TIMEOUT` but
+does not say what to do. Print "rerun with -L" under a `TIMEOUT`
+failure.
+
 ## Closed as by-design — do not "fix"
 
 **#7 `07a` `rm -rf $SCRATCH` stays commented out** — per user, for the port's

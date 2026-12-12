@@ -349,7 +349,8 @@ it:
   array task whose raw id matched. `runStats.sh` therefore queries with
   `-D` and keeps only the record whose `JobName` equals the `jobs.tsv`
   name; anything else prints as `-`. `checkRun.sh` does **not** do this
-  yet, so on an old run it can report a stranger's job state.
+  yet, so on an old run it can report a stranger's job state (ISSUES
+  #13).
 
 ### Data flow
 
