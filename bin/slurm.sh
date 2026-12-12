@@ -38,7 +38,7 @@
 #
 # Environment knobs:
 #   PEMAP_ACCOUNT            slurm account            (default core001)
-#   PEMAP_PARTITION_SHORT    partition for SHORT      (default cpushort)
+#   PEMAP_PARTITION_SHORT    partition for SHORT      (default cpushort,cmobic_short)
 #   PEMAP_PARTITION_MEDIUM   partition for MEDIUM     (default cmobic_short)
 #   PEMAP_PARTITION_LONG     partition for LONG       (default cmobic_cpu)
 #   PEMAP_TIME_SHORT/_MEDIUM/_LONG   per class walltime
@@ -73,15 +73,20 @@ PEMAP_ACCOUNT=${PEMAP_ACCOUNT:-core001}
 # because EnforcePartLimits=ALL rejects an over-limit job at submit time
 # rather than queueing it.
 #
-#   SHORT   cpushort      MaxTime 02:00:00
+#   SHORT   cpushort      MaxTime 02:00:00  (and cmobic_short)
 #   MEDIUM  cmobic_short  MaxTime 03:00:00
 #   LONG    cmobic_cpu    MaxTime 7-00:00:00
+#
+# SHORT lists both partitions; sbatch starts the job in whichever can run
+# it first. EnforcePartLimits=ALL checks the walltime against every
+# partition listed, and 1:55 fits both. MEDIUM cannot do the same: 2:55
+# is over the cpushort limit.
 #
 # This file only maps a class to a partition. pipe.sh decides the class:
 # the bwa, sort, merge, stats and MarkDuplicates steps are MEDIUM unless
 # their input is over a size threshold or pipe.sh was given -L.
 
-PEMAP_PARTITION_SHORT=${PEMAP_PARTITION_SHORT:-cpushort}
+PEMAP_PARTITION_SHORT=${PEMAP_PARTITION_SHORT:-cpushort,cmobic_short}
 PEMAP_PARTITION_MEDIUM=${PEMAP_PARTITION_MEDIUM:-cmobic_short}
 PEMAP_PARTITION_LONG=${PEMAP_PARTITION_LONG:-cmobic_cpu}
 

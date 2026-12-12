@@ -257,9 +257,10 @@ under `/bin/sh`.
 - `VMEM` is total memory and is **not** divided by `ALLOC` the way the LSF
   `rusage[mem=]` request had to be. Under `CR_CPU_MEMORY` it is a hard
   cgroup cap, so a request that "worked" on JUNO can be OOM-killed here.
-- Time class defaults to `MEDIUM`. `SHORT` -> `cpushort` (`-t 1:55:00`),
-  `MEDIUM` -> `cmobic_short` (`-t 2:55:00`), `LONG` -> `cmobic_cpu`
-  (`-t 3-00:00:00`). All three are overridable with `PEMAP_PARTITION_*`
+- Time class defaults to `MEDIUM`. `SHORT` -> `cpushort,cmobic_short`
+  (`-t 1:55:00`; Slurm starts it in whichever is free first, and 1:55
+  fits both limits), `MEDIUM` -> `cmobic_short` (`-t 2:55:00`, too long
+  for `cpushort`), `LONG` -> `cmobic_cpu` (`-t 3-00:00:00`). All three are overridable with `PEMAP_PARTITION_*`
   and `PEMAP_TIME_*`; `PEMAP_TIME_OVERRIDE` replaces the walltime for
   every job. `EnforcePartLimits=ALL`, so an over-limit job is rejected at
   submit, not queued. That makes `PEMAP_TIME_OVERRIDE` unsafe above the

@@ -21,6 +21,9 @@ Tool and reference versions are in `VERSIONS.md`. Open work is in
   run of 2026-09-02, where the longest job took 49 minutes.
 - Adapter clipping (`MAP_01`) was always `MEDIUM`. It now takes the same
   class as bwa for its pair, so a large pair or `-L` gives it 3 days.
+- `SHORT` jobs (06 transpose, 07b cleanup, 08 status) submit to
+  `cpushort,cmobic_short` instead of `cpushort` alone, and start in
+  whichever partition is free first.
 - `jobs.tsv` gains two columns, `CLASS` and `INPUT_BYTES`. `checkRun.sh`
   still reads only the first three.
 
