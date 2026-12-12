@@ -54,7 +54,7 @@ usage () {
     echo
     echo "  with no RUNDIR, reports every run under ./SLURM.PEMAP"
     echo
-    exit 1
+    exit "$1"
 }
 
 REPORT=""
@@ -64,10 +64,10 @@ while getopts "o:h" opt; do
             REPORT=$OPTARG
             ;;
         h)
-            usage
+            usage 0
             ;;
         \?)
-            usage
+            usage 1
             ;;
     esac
 done
@@ -82,14 +82,14 @@ fi
 # Same argument rule as checkRun.sh: a run directory holds jobs.tsv,
 # anything else is searched one level down for run directories.
 #
-RUNDIRS=""
+RUNDIRS=()
 for ARG in "$@"; do
     if [ -e "$ARG/jobs.tsv" ]; then
-        RUNDIRS="$RUNDIRS $ARG"
+        RUNDIRS+=("$ARG")
     elif [ -d "$ARG" ]; then
         for RDIR in "$ARG"/*; do
             if [ -e "$RDIR/jobs.tsv" ]; then
-                RUNDIRS="$RUNDIRS $RDIR"
+                RUNDIRS+=("$RDIR")
             fi
         done
     else
@@ -97,7 +97,7 @@ for ARG in "$@"; do
     fi
 done
 
-if [ "$RUNDIRS" == "" ]; then
+if [ "${#RUNDIRS[@]}" -eq 0 ]; then
     echo "runStats.sh: no run directories found" >&2
     exit 1
 fi
@@ -110,11 +110,11 @@ statsOneRun () {
     GENOME=""
     TAG=""
     DRYRUN=""
-    if [ -e $RUNDIR/RUNINFO ]; then
-        SAMPLE=$(sed -n 's/^SAMPLE=//p' $RUNDIR/RUNINFO)
-        GENOME=$(sed -n 's/^GENOME=//p' $RUNDIR/RUNINFO)
-        TAG=$(sed -n 's/^TAG=//p' $RUNDIR/RUNINFO)
-        DRYRUN=$(sed -n 's/^DRYRUN=//p' $RUNDIR/RUNINFO)
+    if [ -e "$RUNDIR/RUNINFO" ]; then
+        SAMPLE=$(sed -n 's/^SAMPLE=//p' "$RUNDIR/RUNINFO")
+        GENOME=$(sed -n 's/^GENOME=//p' "$RUNDIR/RUNINFO")
+        TAG=$(sed -n 's/^TAG=//p' "$RUNDIR/RUNINFO")
+        DRYRUN=$(sed -n 's/^DRYRUN=//p' "$RUNDIR/RUNINFO")
     fi
 
     if [ "$DRYRUN" != "" ]; then
@@ -122,11 +122,11 @@ statsOneRun () {
     fi
 
     if [ "$GENOME" != "" ]; then
-        GENOME=$(basename $GENOME)
+        GENOME=$(basename "$GENOME")
     fi
 
     IDS=$(awk -F'\t' '/^#/{next} NF>0 && $2 !~ /__08__STATUS$/ {print $1}' \
-              $RUNDIR/jobs.tsv | tr '\n' ',' | sed 's/,$//')
+              "$RUNDIR/jobs.tsv" | tr '\n' ',' | sed 's/,$//')
 
     if [ "$IDS" == "" ]; then
         return
@@ -151,19 +151,21 @@ statsOneRun () {
     # again for the output rows.
     #
     awk -F'\t' -v OFS='\t' \
-        -v run="$(basename $RUNDIR)" -v sample="${SAMPLE:--}" \
+        -v run="$(basename "$RUNDIR")" -v sample="${SAMPLE:--}" \
         -v genome="${GENOME:--}" -v tag="$TAG" '
 
-        # sacct memory ("32184K", "5G", "1.50G") to whole MB
+        # sacct memory ("32184K", "5G", "1.50G", bare bytes "0") to whole
+        # MB. Anything else, e.g. the old per-node/per-cpu "32Gn" or
+        # "4000Mc", is "-" rather than a wrong number.
         function mb(x,   n, u) {
-            if (x == "") { return "-" }
+            if (x ~ /^[0-9]+$/) { return sprintf("%.0f", x / 1048576) }
+            if (x !~ /^[0-9.]+[KMGT]$/) { return "-" }
             u = substr(x, length(x), 1)
             n = x + 0
             if (u == "K") { return sprintf("%.0f", n / 1024) }
             if (u == "M") { return sprintf("%.0f", n) }
             if (u == "G") { return sprintf("%.0f", n * 1024) }
-            if (u == "T") { return sprintf("%.0f", n * 1024 * 1024) }
-            return sprintf("%.0f", n / 1048576)
+            return sprintf("%.0f", n * 1024 * 1024)
         }
 
         function d(x) { return (x == "") ? "-" : x }
@@ -221,19 +223,19 @@ statsOneRun () {
                   d(secs[id]), d(rss[id]), d(state[id]), d(node[id])
         }
 
-    ' $RUNDIR/jobs.tsv <(printf '%s\n' "$SACCT") $RUNDIR/jobs.tsv
+    ' "$RUNDIR/jobs.tsv" <(printf '%s\n' "$SACCT") "$RUNDIR/jobs.tsv"
 }
 
 TABLE=$(
     printf 'RUN\tSAMPLE\tGENOME\tSTEP\tJOBID\tCLASS\tINPUT_BYTES\tPARTITION'
     printf '\tTIMELIMIT_MIN\tNCPU\tREQMEM_MB\tELAPSED_SEC\tMAXRSS_MB\tSTATE\tNODE\n'
-    for RUNDIR in $RUNDIRS; do
-        statsOneRun $RUNDIR
+    for RUNDIR in "${RUNDIRS[@]}"; do
+        statsOneRun "$RUNDIR"
     done
 )
 
 if [ "$REPORT" != "" ]; then
-    printf '%s\n' "$TABLE" | tee $REPORT
+    printf '%s\n' "$TABLE" | tee "$REPORT"
 else
     printf '%s\n' "$TABLE"
 fi
