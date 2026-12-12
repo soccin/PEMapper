@@ -33,7 +33,10 @@
 #   NCPU
 #   REQMEM_MB
 #   ELAPSED_SEC
-#   MAXRSS_MB      from the .batch step
+#   MAXRSS_MB      from the .batch step. Not a memory measurement on
+#                  IRIS: jobacct_gather/cgroup counts page cache, so it
+#                  tracks I/O volume clipped at --mem. Never trim a VMEM
+#                  on it (ISSUES.md #8, docs/IRIS_CLUSTER_INFO.md).
 #   STATE          first word only ("CANCELLED by <uid>" -> CANCELLED)
 #   NODE
 #

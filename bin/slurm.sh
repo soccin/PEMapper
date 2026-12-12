@@ -42,7 +42,9 @@
 #   PEMAP_PARTITION_MEDIUM   partition for MEDIUM     (default cmobic_short)
 #   PEMAP_PARTITION_LONG     partition for LONG       (default cmobic_cpu)
 #   PEMAP_TIME_SHORT/_MEDIUM/_LONG   per class walltime
-#   PEMAP_TIME_OVERRIDE      walltime for every job, overrides the class
+#   PEMAP_TIME_OVERRIDE      walltime for every job, overrides the class;
+#                            over 1:55 cpushort rejects the SHORT jobs and
+#                            over 2:55 cmobic_short rejects MEDIUM ones
 #   PEMAP_RUNDIR             log and manifest directory for this run
 #   PEMAP_DRYRUN             non-empty: print the sbatch line, submit nothing
 #   PEMAP_JOB_BYTES          input bytes recorded in jobs.tsv for the next
