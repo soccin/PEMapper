@@ -112,6 +112,13 @@ for THRESHOLD_VAR in PEMAP_LONG_PAIR_GB PEMAP_LONG_SAMPLE_GB; do
     esac
 done
 
+#
+# Force base 10: bash reads a leading zero as octal, so 08 would be an
+# arithmetic error and 010 would mean 8.
+#
+PEMAP_LONG_PAIR_GB=$((10#$PEMAP_LONG_PAIR_GB))
+PEMAP_LONG_SAMPLE_GB=$((10#$PEMAP_LONG_SAMPLE_GB))
+
 LONG_PAIR_BYTES=$((PEMAP_LONG_PAIR_GB * 1024 * 1024 * 1024))
 LONG_SAMPLE_BYTES=$((PEMAP_LONG_SAMPLE_GB * 1024 * 1024 * 1024))
 
