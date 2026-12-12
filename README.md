@@ -55,11 +55,11 @@ Set `PEMAP_DRYRUN=1` to print the `sbatch` lines and submit nothing.
 ## QUEUES
 
 By default every job fits the 3-hour queues: `cmobic_short` (2:55) for
-bwa, sorting, merging, the picard metrics and MarkDuplicates. Those
+clipping, bwa, sorting, merging, the picard metrics and MarkDuplicates. Those
 steps move to `cmobic_cpu` with a 3-day limit only when the input is
 large:
 
-- bwa and the per-pair sort: when the pair's gzipped R1+R2 is over
+- clip, bwa and the per-pair sort: when the pair's gzipped R1+R2 is over
   `PEMAP_LONG_PAIR_GB` (default 6 GiB)
 - merge, metrics and MarkDuplicates: when the sample's gzipped FASTQ
   total is over `PEMAP_LONG_SAMPLE_GB` (default 40 GiB)

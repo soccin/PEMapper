@@ -267,11 +267,12 @@ under `/bin/sh`.
   `cpushort` are rejected, and since `feat/walltime-01` put most heavy
   steps in `MEDIUM`, over 2:55 those are rejected too. The failed
   `sbatch` exits `pipe.sh` with the earlier jobs already queued. To give
-  the heavy steps more time, use `-L` or `PEMAP_TIME_MEDIUM` instead. `QRUN` only maps a class to a partition; `pipe.sh`
-  picks the class. `bwa mem` and the picard sort/merge/stats/MD steps are
+  the heavy steps more time, use `-L` or `PEMAP_TIME_MEDIUM` instead.
+  `QRUN` only maps a class to a partition; `pipe.sh` picks the class.
+  `cutadapt`, `bwa mem` and the picard sort/merge/stats/MD steps are
   `MEDIUM` unless their input is large or `-L` was given (see "Time
-  classes and run statistics"); `cutadapt` is always `MEDIUM`; transpose,
-  `rm -rf` and the status job are `SHORT`.
+  classes and run statistics"); transpose, `rm -rf` and the status job
+  are `SHORT`.
 - `QRUN` sets the global `JOBID` on return and appends it to
   `PEMAP_ALL_IDS`.
 
@@ -308,13 +309,13 @@ submit as gzipped FASTQ bytes (R1+R2, `stat -L`):
 
 | Steps | Sized by | `LONG` when over |
 |---|---|---|
-| `MAP_02` bwa, `MAP_03` read-group sort | the pair | `PEMAP_LONG_PAIR_GB`, default 6 GiB |
+| `MAP_01` clip, `MAP_02` bwa, `MAP_03` read-group sort | the pair | `PEMAP_LONG_PAIR_GB`, default 6 GiB |
 | `04__MERGE`, `05__STATS.as`, `05__STATS`, `05__MD` | the whole sample | `PEMAP_LONG_SAMPLE_GB`, default 40 GiB |
 
 Below the threshold they are `MEDIUM` (`cmobic_short`, 2:55). `-L` makes
-all of them `LONG` (`cmobic_cpu`, 3 days). `MAP_01` clip is always
-`MEDIUM` and 06-08 are always `SHORT`. Thresholds are whole GiB;
-anything else aborts `pipe.sh`.
+all of them `LONG` (`cmobic_cpu`, 3 days). 06-08 are always `SHORT`.
+Thresholds are whole GiB (a leading zero is read as base 10); anything
+else aborts `pipe.sh`.
 
 Before `feat/walltime-01` every heavy step was `LONG`, sized for a full
 WGS lane. PEMapper rarely sees WGS, and a test sample of a few thousand
@@ -324,7 +325,8 @@ sample HCC9_T (2026-09-02, WES, 15 GiB gzipped in 6 pairs, logs in
 bwa 46-49 min per 2.5 GiB pair at 8 threads (about 19 min/GiB), sort 9
 min, merge 29 min, alignment metrics 19 min, MarkDuplicates 38 min.
 6 and 40 GiB leave about 1.5x headroom under 2:55. How long `MAP_01`
-takes on a large pair has not been measured.
+takes on a large pair has not been measured; until it is, clip follows
+the pair class rather than staying capped at 2:55.
 
 The thresholds are meant to be retuned from data, so every run records
 it:

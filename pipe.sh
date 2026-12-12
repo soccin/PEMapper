@@ -24,7 +24,7 @@ function usage {
     echo "usage: $PIPENAME/pipe.sh [-s SAMPLENAME] [-t TAG] [-b BWAFLAG] [-L] GENOME SAMPLEDIR"
     echo "version=$SCRIPT_VERSION"
     echo "    -g ListGenomes"
-    echo "    -L run bwa, sort, merge, stats and MarkDuplicates in the LONG"
+    echo "    -L run clip, bwa, sort, merge, stats and MarkDuplicates in the LONG"
     echo "       (3 day) class whatever the input size. Without it they are"
     echo "       LONG only above PEMAP_LONG_PAIR_GB per FASTQ pair or"
     echo "       PEMAP_LONG_SAMPLE_GB per sample (gzipped; default 6 and 40)"
@@ -88,10 +88,12 @@ echo BWA_OPTS="["$BWA_OPTS"]"
 # is over a threshold, or for every heavy step with -L. Sizes are gzipped
 # FASTQ bytes, R1+R2:
 #
-#   per pair     MAP_02 bwa, MAP_03 read-group sort
+#   per pair     MAP_01 clip, MAP_02 bwa, MAP_03 read-group sort
 #   per sample   04 MERGE, 05 STATS.as, 05 STATS, 05 MD
 #
-# MAP_01 clip stays MEDIUM and 06-08 stay SHORT, as before.
+# 06-08 stay SHORT, as before. How long clip takes on a large pair has
+# not been measured, so it follows the pair class rather than staying
+# capped at 2:55 under -L.
 #
 # Defaults are from sample HCC9_T (2026-09-02, WES, 15 GiB gzipped in 6
 # pairs): bwa took about 19 min per GiB of pair at 8 threads and
@@ -367,7 +369,7 @@ for FASTQ1 in $FASTQFILES; do
 
     fi
 
-    QRUN 2 ${TAG}_MAP_01__$UUID VMEM 5 MEDIUM \
+    QRUN 2 ${TAG}_MAP_01__$UUID VMEM 5 $PAIR_CLASS \
         clipAdapters.sh $ADAPTER $FASTQ1 $FASTQ2
     CLIP_ID=$JOBID
 

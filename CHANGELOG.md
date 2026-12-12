@@ -19,6 +19,8 @@ Tool and reference versions are in `VERSIONS.md`. Open work is in
   `PEMAP_LONG_PAIR_GB` (6 GiB) or the sample's is over
   `PEMAP_LONG_SAMPLE_GB` (40 GiB). Thresholds come from the HCC9_T WES
   run of 2026-09-02, where the longest job took 49 minutes.
+- Adapter clipping (`MAP_01`) was always `MEDIUM`. It now takes the same
+  class as bwa for its pair, so a large pair or `-L` gives it 3 days.
 - `jobs.tsv` gains two columns, `CLASS` and `INPUT_BYTES`. `checkRun.sh`
   still reads only the first three.
 
