@@ -31,6 +31,11 @@
 # bin/checkRun.sh reads to say whether a run succeeded; slurm, unlike
 # LSF, leaves no epilogue in the log to grep for.
 #
+# jobs.tsv also records each job's time class and the gzipped FASTQ bytes
+# it was sized from, taken from the global PEMAP_JOB_BYTES at submit
+# time ("-" when unset). bin/runStats.sh joins those to sacct's elapsed
+# time so the size thresholds in pipe.sh can be tuned from real runs.
+#
 # Environment knobs:
 #   PEMAP_ACCOUNT            slurm account            (default core001)
 #   PEMAP_PARTITION_SHORT    partition for SHORT      (default cpushort)
@@ -40,6 +45,8 @@
 #   PEMAP_TIME_OVERRIDE      walltime for every job, overrides the class
 #   PEMAP_RUNDIR             log and manifest directory for this run
 #   PEMAP_DRYRUN             non-empty: print the sbatch line, submit nothing
+#   PEMAP_JOB_BYTES          input bytes recorded in jobs.tsv for the next
+#                            QRUN call; pipe.sh sets it
 #
 
 SDIR="$( cd "$( dirname "$0" )" && pwd )"
@@ -67,6 +74,10 @@ PEMAP_ACCOUNT=${PEMAP_ACCOUNT:-core001}
 #   SHORT   cpushort      MaxTime 02:00:00
 #   MEDIUM  cmobic_short  MaxTime 03:00:00
 #   LONG    cmobic_cpu    MaxTime 7-00:00:00
+#
+# This file only maps a class to a partition. pipe.sh decides the class:
+# the bwa, sort, merge, stats and MarkDuplicates steps are MEDIUM unless
+# their input is over a size threshold or pipe.sh was given -L.
 
 PEMAP_PARTITION_SHORT=${PEMAP_PARTITION_SHORT:-cpushort}
 PEMAP_PARTITION_MEDIUM=${PEMAP_PARTITION_MEDIUM:-cmobic_short}
@@ -97,7 +108,7 @@ QRUN () {
 
     if [ ! -e $PEMAP_RUNDIR/jobs.tsv ]; then
         mkdir -p $PEMAP_RUNDIR
-        printf '#JOBID\tJOBNAME\tLOG\n' > $PEMAP_RUNDIR/jobs.tsv
+        printf '#JOBID\tJOBNAME\tLOG\tCLASS\tINPUT_BYTES\n' > $PEMAP_RUNDIR/jobs.tsv
     fi
 
     ALLOC=$1
@@ -238,9 +249,11 @@ QRUN () {
     # The manifest is what makes a run checkable after the fact:
     # bin/checkRun.sh asks sacct about exactly these ids. Slurm has no
     # way to find a run's jobs by name pattern the way LSF's
-    # post_done(GLOB) could.
+    # post_done(GLOB) could. Columns 4 and 5 are only for bin/runStats.sh;
+    # checkRun.sh reads the first three.
     #
-    printf '%s\t%s\t%s\n' $JOBID "$QTAG" $PEMAP_RUNDIR/${JOBID}.out \
+    printf '%s\t%s\t%s\t%s\t%s\n' $JOBID "$QTAG" $PEMAP_RUNDIR/${JOBID}.out \
+        $QCLASS "${PEMAP_JOB_BYTES:--}" \
         >> $PEMAP_RUNDIR/jobs.tsv
 
     PEMAP_ALL_IDS="$PEMAP_ALL_IDS $JOBID"
