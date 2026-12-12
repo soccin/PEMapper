@@ -21,9 +21,13 @@ TAG=qPEMAP
 COMMAND_LINE=$*
 function usage {
     echo
-    echo "usage: $PIPENAME/pipe.sh [-s SAMPLENAME] GENOME SAMPLEDIR"
+    echo "usage: $PIPENAME/pipe.sh [-s SAMPLENAME] [-t TAG] [-b BWAFLAG] [-L] GENOME SAMPLEDIR"
     echo "version=$SCRIPT_VERSION"
     echo "    -g ListGenomes"
+    echo "    -L run clip, bwa, sort, merge, stats and MarkDuplicates in the LONG"
+    echo "       (3 day) class whatever the input size. Without it they are"
+    echo "       LONG only above PEMAP_LONG_PAIR_GB per FASTQ pair or"
+    echo "       PEMAP_LONG_SAMPLE_GB per sample (gzipped; default 6 and 40)"
     echo
     exit
 }
@@ -39,7 +43,8 @@ function listGenomes {
 
 BWA_OPTS="-M"
 SAMPLENAME="__NotDefined"
-while getopts "s:hgb:t:" opt; do
+FORCE_LONG=no
+while getopts "s:hgb:t:L" opt; do
     case $opt in
         s)
             SAMPLENAME=$OPTARG
@@ -48,6 +53,9 @@ while getopts "s:hgb:t:" opt; do
 	    ;;
         b)
             BWA_OPTS=$BWA_OPTS" -"$OPTARG
+            ;;
+        L)
+            FORCE_LONG=yes
             ;;
         h)
             usage
@@ -72,6 +80,49 @@ fi
 
 BWA_OPTS=$(echo $BWA_OPTS | perl -pe "s/^\s+//")
 echo BWA_OPTS="["$BWA_OPTS"]"
+
+##
+# Time class of the heavy steps. Most runs are small (tests, amplicon,
+# WES) and finish well inside the 3h MEDIUM class, which also starts far
+# sooner than a 3-day LONG request. A step goes LONG only when its input
+# is over a threshold, or for every heavy step with -L. Sizes are gzipped
+# FASTQ bytes, R1+R2:
+#
+#   per pair     MAP_01 clip, MAP_02 bwa, MAP_03 read-group sort
+#   per sample   04 MERGE, 05 STATS.as, 05 STATS, 05 MD
+#
+# 06-08 stay SHORT, as before. How long clip takes on a large pair has
+# not been measured, so it follows the pair class rather than staying
+# capped at 2:55 under -L.
+#
+# Defaults are from sample HCC9_T (2026-09-02, WES, 15 GiB gzipped in 6
+# pairs): bwa took about 19 min per GiB of pair at 8 threads and
+# MarkDuplicates 38 min for the whole sample. 6 and 40 GiB leave about
+# 1.5x headroom under the 2:55 MEDIUM walltime. Every run writes
+# RUNSTATS.tsv (bin/runStats.sh) with each job's input size and elapsed
+# time, so these can be retuned from real runs.
+#
+PEMAP_LONG_PAIR_GB=${PEMAP_LONG_PAIR_GB:-6}
+PEMAP_LONG_SAMPLE_GB=${PEMAP_LONG_SAMPLE_GB:-40}
+
+for THRESHOLD_VAR in PEMAP_LONG_PAIR_GB PEMAP_LONG_SAMPLE_GB; do
+    case "${!THRESHOLD_VAR}" in
+        ''|*[!0-9]*)
+            echo -e "\n\n   FATAL ERROR: $THRESHOLD_VAR must be a whole number of GiB [${!THRESHOLD_VAR}]\n\n"
+            exit 1
+            ;;
+    esac
+done
+
+#
+# Force base 10: bash reads a leading zero as octal, so 08 would be an
+# arithmetic error and 010 would mean 8.
+#
+PEMAP_LONG_PAIR_GB=$((10#$PEMAP_LONG_PAIR_GB))
+PEMAP_LONG_SAMPLE_GB=$((10#$PEMAP_LONG_SAMPLE_GB))
+
+LONG_PAIR_BYTES=$((PEMAP_LONG_PAIR_GB * 1024 * 1024 * 1024))
+LONG_SAMPLE_BYTES=$((PEMAP_LONG_SAMPLE_GB * 1024 * 1024 * 1024))
 
 GENOME=$1
 shift
@@ -207,12 +258,17 @@ echo BWA_VERSION=$BWA_VERSION >> $SCRATCH/RUNLOG
 JOBS=""
 BAMFILES=""
 MAP_IDS=""
+SAMPLE_BYTES=0
 
 # Remember whether MINLENGTH came in from the environment; it gets
 # exported below and would otherwise look set from the second pair on.
 MINLENGTH_ENV=$MINLENGTH
 
-FASTQFILES=$(find -L $SAMPLEDIRS -name "*[_.]R1[_.]*.fastq.gz")
+#
+# The second -name catches <name>.R1.fastq.gz, which the first misses
+# because it needs at least one character between R1. and .fastq.gz.
+#
+FASTQFILES=$(find -L $SAMPLEDIRS \( -name "*[_.]R1[_.]*.fastq.gz" -o -name "*.R1.fastq.gz" \))
 echo "FASTQFILES="$FASTQFILES
 
 if [ "$FASTQFILES" == "" ]; then
@@ -223,7 +279,11 @@ fi
 
 for FASTQ1 in $FASTQFILES; do
 
-	case "$FASTQ1" in
+	#
+	# Match on the file name only: a dot-named file inside a bcl2fastq
+	# Sample_R1_... folder would otherwise take the _R1_ branch and abort.
+	#
+	case "${FASTQ1##*/}" in
 		*_R1_*)
         #
         # The old coded failed if the sample name had `R1_` in it.
@@ -278,6 +338,20 @@ for FASTQ1 in $FASTQFILES; do
     BASE2=$(echo $FASTQ2 | tr '/' '_')
     UUID=$(uuidgen)
 
+    # -L: the FASTQ are often symlinks into the delivery area.
+    PAIR_BYTES=$(( $(stat -L -c %s $FASTQ1) + $(stat -L -c %s $FASTQ2) ))
+    SAMPLE_BYTES=$((SAMPLE_BYTES + PAIR_BYTES))
+
+    PAIR_CLASS=MEDIUM
+    if [ "$FORCE_LONG" == "yes" ] || [ $PAIR_BYTES -gt $LONG_PAIR_BYTES ]; then
+        PAIR_CLASS=LONG
+    fi
+    echo PAIR_BYTES=$PAIR_BYTES PAIR_CLASS=$PAIR_CLASS
+    echo PAIR_BYTES=$PAIR_BYTES PAIR_CLASS=$PAIR_CLASS $FASTQ1 >> $SCRATCH/RUNLOG
+
+    # Recorded by QRUN in jobs.tsv for bin/runStats.sh.
+    PEMAP_JOB_BYTES=$PAIR_BYTES
+
     # if MINLENGTH not set in ENV then set to 1/2 read length
     if [ "$MINLENGTH_ENV" == "" ]; then
 
@@ -295,7 +369,7 @@ for FASTQ1 in $FASTQFILES; do
 
     fi
 
-    QRUN 2 ${TAG}_MAP_01__$UUID VMEM 5 MEDIUM \
+    QRUN 2 ${TAG}_MAP_01__$UUID VMEM 5 $PAIR_CLASS \
         clipAdapters.sh $ADAPTER $FASTQ1 $FASTQ2
     CLIP_ID=$JOBID
 
@@ -306,7 +380,7 @@ for FASTQ1 in $FASTQFILES; do
 
     echo -e "@PG\tID:$PIPENAME\tVN:$SCRIPT_VERSION\tCL:$0 ${COMMAND_LINE}" >> $SCRATCH/${BASE1%%.fastq*}.sam
 
-    QRUN $BWA_THREADS ${TAG}_MAP_02__$UUID HOLD $CLIP_ID VMEM 32 LONG \
+    QRUN $BWA_THREADS ${TAG}_MAP_02__$UUID HOLD $CLIP_ID VMEM 32 $PAIR_CLASS \
         bwa mem $BWA_OPTS -t $BWA_THREADS $GENOME_BWA $CLIPSEQ1 $CLIPSEQ2 \>\>$SCRATCH/${BASE1%%.fastq*}.sam
     BWA_ID=$JOBID
 
@@ -314,7 +388,7 @@ for FASTQ1 in $FASTQFILES; do
     # number (bin/picardJvm.sh), leaving a fixed 9g for JVM overhead and
     # page cache. --mem is a hard cgroup cap here, so a tighter request
     # would OOM rather than just run slower. 32 gives -Xmx23g.
-    QRUN 2 ${TAG}_MAP_03__$UUID HOLD $BWA_ID VMEM 32 LONG \
+    QRUN 2 ${TAG}_MAP_03__$UUID HOLD $BWA_ID VMEM 32 $PAIR_CLASS \
         picard.local AddOrReplaceReadGroups MAX_RECORDS_IN_RAM=5000000 CREATE_INDEX=true SO=coordinate \
         LB=$SAMPLENAME PU=${BASE1%$R1TAG} SM=$SAMPLENAME PL=illumina CN=GCL \
         I=$SCRATCH/${BASE1%%.fastq*}.sam O=$SCRATCH/${BASE1%%.fastq*}.bam
@@ -350,38 +424,54 @@ OUTDIR=$OUTDIR/$GENOME_NAME/$SAMPLENAME
 mkdir -p $OUTDIR
 echo OUTDIR=$OUTDIR >> $PEMAP_RUNDIR/RUNINFO
 
-QRUN 2 ${TAG}__04__MERGE HOLD "$MAP_IDS" VMEM 32 LONG \
+SAMPLE_CLASS=MEDIUM
+if [ "$FORCE_LONG" == "yes" ] || [ $SAMPLE_BYTES -gt $LONG_SAMPLE_BYTES ]; then
+    SAMPLE_CLASS=LONG
+fi
+echo SAMPLE_BYTES=$SAMPLE_BYTES SAMPLE_CLASS=$SAMPLE_CLASS
+
+{
+    echo FORCE_LONG=$FORCE_LONG
+    echo PEMAP_LONG_PAIR_GB=$PEMAP_LONG_PAIR_GB
+    echo PEMAP_LONG_SAMPLE_GB=$PEMAP_LONG_SAMPLE_GB
+    echo SAMPLE_BYTES=$SAMPLE_BYTES
+    echo SAMPLE_CLASS=$SAMPLE_CLASS
+} | tee -a $SCRATCH/RUNLOG >> $PEMAP_RUNDIR/RUNINFO
+
+PEMAP_JOB_BYTES=$SAMPLE_BYTES
+
+QRUN 2 ${TAG}__04__MERGE HOLD "$MAP_IDS" VMEM 32 $SAMPLE_CLASS \
     picard.local MergeSamFiles SO=coordinate CREATE_INDEX=true \
     O=$OUTDIR/${SAMPLENAME}.bam $INPUTS
 MERGE_ID=$JOBID
 
-QRUN 2 ${TAG}__05__STATS.as HOLD $MERGE_ID VMEM 32 LONG \
+QRUN 2 ${TAG}__05__STATS.as HOLD $MERGE_ID VMEM 32 $SAMPLE_CLASS \
     picard.local CollectAlignmentSummaryMetrics \
     I=$OUTDIR/${SAMPLENAME}.bam O=$OUTDIR/${SAMPLENAME}___AS.txt \
     R=$GENOME_FASTA \
     LEVEL=null LEVEL=SAMPLE
 ASTAT_ID=$JOBID
 
-QRUN 2 ${TAG}__05__STATS HOLD $MERGE_ID VMEM 32 LONG \
+QRUN 2 ${TAG}__05__STATS HOLD $MERGE_ID VMEM 32 $SAMPLE_CLASS \
     picardV2 CollectInsertSizeMetrics \
     I=$OUTDIR/${SAMPLENAME}.bam O=$OUTDIR/${SAMPLENAME}___INS.txt \
 	H=$OUTDIR/${SAMPLENAME}___INSHist.pdf \
     R=$GENOME_FASTA
 INS_ID=$JOBID
 
-# QRUN 2 ${TAG}__05__STATS.gcb HOLD $MERGE_ID VMEM 32 LONG \
+# QRUN 2 ${TAG}__05__STATS.gcb HOLD $MERGE_ID VMEM 32 $SAMPLE_CLASS \
 #     picard.local CollectGcBiasMetrics \
 #     I=$OUTDIR/${SAMPLENAME}.bam O=$OUTDIR/${SAMPLENAME}___GCB.txt \
 #     CHART=$OUTDIR/${SAMPLENAME}___GCB.pdf \
 #     S=$OUTDIR/${SAMPLENAME}___GCBsummary.txt \
 #     R=$GENOME_FASTA
 
-# QRUN 2 ${TAG}__05__STATS.wgs HOLD $MERGE_ID VMEM 32 LONG \
+# QRUN 2 ${TAG}__05__STATS.wgs HOLD $MERGE_ID VMEM 32 $SAMPLE_CLASS \
 #     picard.local CollectWgsMetrics \
 #     I=$OUTDIR/${SAMPLENAME}.bam O=$OUTDIR/${SAMPLENAME}___WGS.txt \
 #     R=$GENOME_FASTA
 
-QRUN 2 ${TAG}__05__MD HOLD $MERGE_ID VMEM 32 LONG \
+QRUN 2 ${TAG}__05__MD HOLD $MERGE_ID VMEM 32 $SAMPLE_CLASS \
     picardV2 MarkDuplicates USE_JDK_INFLATER=TRUE USE_JDK_DEFLATER=TRUE \
     I=$OUTDIR/${SAMPLENAME}.bam \
     O=$OUTDIR/${SAMPLENAME}___MD.bam \
@@ -391,14 +481,14 @@ QRUN 2 ${TAG}__05__MD HOLD $MERGE_ID VMEM 32 LONG \
 MD_ID=$JOBID
 
 # if [ "$DBSNP" != "" ]; then
-#     QRUN 2 ${TAG}__05__STATS.oxog HOLD $MERGE_ID VMEM 32 LONG \
+#     QRUN 2 ${TAG}__05__STATS.oxog HOLD $MERGE_ID VMEM 32 $SAMPLE_CLASS \
 #         picardV2  CollectOxoGMetrics \
 #         R=$GENOME_FASTA \
 #         DB_SNP=$DBSNP \
 #         I=$OUTDIR/${SAMPLENAME}.bam \
 #         O=$OUTDIR/${SAMPLENAME}___OxoG.txt
 # else
-#     QRUN 2 ${TAG}__05__STATS.oxog HOLD $MERGE_ID VMEM 32 LONG \
+#     QRUN 2 ${TAG}__05__STATS.oxog HOLD $MERGE_ID VMEM 32 $SAMPLE_CLASS \
 #         picardV2  CollectOxoGMetrics \
 #         R=$GENOME_FASTA \
 #         I=$OUTDIR/${SAMPLENAME}.bam \
@@ -430,7 +520,12 @@ QRUN 1 ${TAG}__07b_CLEANUP HOLD $MD_ID SHORT \
 # "PEMAP STATUS: OK" or "PEMAP STATUS: FAILED" followed by which jobs
 # failed and where their logs are.
 #
+# runStats.sh goes first and checkRun.sh last, so the job's exit status
+# is still the verdict. RUNSTATS.tsv is each job's input size and
+# elapsed time, kept with the outputs because sacct purges.
+#
 QRUN 1 ${TAG}__08__STATUS HOLDANY "$PEMAP_ALL_IDS" SHORT \
+    runStats.sh -o $OUTDIR/RUNSTATS.tsv $PEMAP_RUNDIR \; \
     checkRun.sh -o $OUTDIR/RUNSTATUS.txt $PEMAP_RUNDIR
 
 #

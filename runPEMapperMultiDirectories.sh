@@ -9,12 +9,15 @@ fi
 
 
 TAG=qPEMAP
-while getopts "t:" opt; do
+LONG_OPT=""
+while getopts "t:L" opt; do
     case $opt in
         t)  TAG=$OPTARG
             ;;
+        L)  LONG_OPT="-L"
+            ;;
         \?)
-            echo "usage runPEMapperMultiDirectories.sh [-t TAG] GENOME MAPPING_FILE"
+            echo "usage runPEMapperMultiDirectories.sh [-t TAG] [-L] GENOME MAPPING_FILE"
             exit
             ;;
     esac
@@ -23,7 +26,7 @@ done
 shift $((OPTIND - 1))
 
 if [ "$#" -ne 2 ]; then
-    echo "usage runPEMapperMultiDirectories.sh [-t TAG] GENOME MAPPING_FILE"
+    echo "usage runPEMapperMultiDirectories.sh [-t TAG] [-L] GENOME MAPPING_FILE"
     exit
 fi
 
@@ -43,7 +46,7 @@ for sample in $(cat $MAPPING | cut -f2 | sort | uniq); do
     echo "========================================"
     echo $sample;
     cat $MAPPING | awk -v S=$sample '$2==S{print $4}' \
-        | xargs $SDIR/pipe.sh -t $TAG -s $sample $GENOME
+        | xargs $SDIR/pipe.sh -t $TAG $LONG_OPT -s $sample $GENOME
     echo "done with $sample"
     echo "========================================"
 
