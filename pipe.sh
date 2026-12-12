@@ -262,7 +262,11 @@ SAMPLE_BYTES=0
 # exported below and would otherwise look set from the second pair on.
 MINLENGTH_ENV=$MINLENGTH
 
-FASTQFILES=$(find -L $SAMPLEDIRS -name "*[_.]R1[_.]*.fastq.gz")
+#
+# The second -name catches <name>.R1.fastq.gz, which the first misses
+# because it needs at least one character between R1. and .fastq.gz.
+#
+FASTQFILES=$(find -L $SAMPLEDIRS \( -name "*[_.]R1[_.]*.fastq.gz" -o -name "*.R1.fastq.gz" \))
 echo "FASTQFILES="$FASTQFILES
 
 if [ "$FASTQFILES" == "" ]; then
@@ -273,7 +277,11 @@ fi
 
 for FASTQ1 in $FASTQFILES; do
 
-	case "$FASTQ1" in
+	#
+	# Match on the file name only: a dot-named file inside a bcl2fastq
+	# Sample_R1_... folder would otherwise take the _R1_ branch and abort.
+	#
+	case "${FASTQ1##*/}" in
 		*_R1_*)
         #
         # The old coded failed if the sample name had `R1_` in it.
