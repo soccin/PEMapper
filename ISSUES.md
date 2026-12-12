@@ -13,20 +13,14 @@ None of it is repeated here.
 
 ## Open
 
-**#1 `.R1.` FASTQ names have never run on the cluster** · `verification`
-`low` — The dot-separated rename branch is verified offline only; every
-cluster run to date used `_R1_`. Confirm with `PEMAP_DRYRUN=1` on a
-dot-named pair before trusting it on real data. `_R1_` path is unaffected.
-
-**#2 No standalone hg38 genome** · `enhancement` `blocked` —
-`H.sapiens/hg38` has `hg38.fasta` + `hg38.dict` but no bwa index. Build a
-0.7.19 index if a human-only hg38 run is ever wanted.
-
-**#3 Archived genome configs not repointed** · `enhancement` `wontfix?` —
-`lib/genomes/IRIS/{human_b37+mm10,human_GRCh38}` still carry dead `/juno`
-and `/rtsess01` paths. Repoint on demand. `mouse_GRCm38` is **dead, not
-deferred**: GRCm38 is absent from the IRIS tree, `M.musculus/GRCm39`
-replaced it.
+**#3 Archived `human_b37+mm10` config not repointed** · `enhancement`
+`wontfix?` — `lib/genomes/IRIS/human_b37+mm10` still points at the dead
+`/juno/bic/depot`. Repointing is a data task: check that a b37+mm10
+hybrid exists in the IRIS tree with a 0.7.19 bwa index. The archived
+`lib/genomes/IRIS/human_GRCh38` is redundant: the live
+`lib/genomes/human_GRCh38` is the same GDC build. `mouse_GRCm38` is
+**dead, not deferred**: GRCm38 is absent from the IRIS tree,
+`M.musculus/GRCm39` replaced it.
 
 **#4 `doRNAQC.sh` unported** · `enhancement` `low` — Guarded: prints what is
 broken and exits 0 (`012019d`). Standalone helper, not called by `pipe.sh`.
@@ -36,13 +30,36 @@ Reviving needs refFlat repointed at `/data1/core001/rsrc`, a replacement for
 
 **#5 `picardV2` and `picard.local` are duplicates** · `cleanup` `low` —
 Byte-identical bar two blank lines since the LSF branch came out (`f8a08bb`).
-Collapsing to one wrapper means editing four `pipe.sh` call sites. Inert;
-not worth the risk near a tag.
+`pipe.sh` has five live call sites: `picard.local` for
+AddOrReplaceReadGroups, MergeSamFiles and CollectAlignmentSummaryMetrics,
+`picardV2` for CollectInsertSizeMetrics and MarkDuplicates.
+`bin/downsampleBam.sh` and the disabled `doRNAQC.sh` also call
+`picard.local`. Keeping `picard.local` means changing only the two
+`picardV2` calls, removing `bin/picardV2`, and updating the
+`bin/picardJvm.sh` header and `CLAUDE.md`. Easy, but not worth the risk
+near a tag.
 
 **#6 No real max-RSS measurement** · `enhancement` `low` — Would need a
 `getrusage(RUSAGE_CHILDREN)` shim in the job wrapper emitting
 `#PEMAP_MAXRSS_KB=` beside `#PEMAP_EXIT=`. Nothing needs it until someone
 wants to trim a `VMEM`. See #8.
+
+**#11 `runStats.sh` name match is weak for per-sample steps** · `bug`
+`low` — To survive Slurm job-id reuse, `runStats.sh` keeps a sacct record
+only when its `JobName` equals the `jobs.tsv` name. The per-pair steps
+carry a UUID, but `__04__MERGE`, `__05__*`, `__06__POST` and
+`__07b_CLEANUP` are named `<TAG>_<PID>_<SAMPLE>__<step>`. A purged id
+reused by another PEMapper run of the same sample whose `pipe.sh` had the
+same PID would still match. Rare, since both the id and the PID must
+repeat. Fix: also match sacct `Submit` time against the run directory's
+`<DTS>` prefix. `checkRun.sh` has no name match at all (see `CLAUDE.md`,
+"Time classes and run statistics").
+
+**#12 No error check on the `stat -L` pair-size calls** · `cleanup`
+`low` — `pipe.sh` sizes each pair with `$(stat -L -c %s ...)` inside
+`$(( ))`. If `stat` fails, the result is a bash arithmetic error rather
+than a FATAL message. Unlikely in practice: a missing R1 or R2 is
+already fatal earlier in the loop.
 
 ## Closed as by-design — do not "fix"
 
@@ -80,3 +97,14 @@ in `runPEMapperMultiDirectories.sh` · genome configs repointed (`169ec88`,
 `pipe.sh -g` skips archive dirs (`a9732d4`) · dead LSF/SGE code to
 `bin/attic` (`7704c7a`, `ca53e56`) · `picardV2` LSF branch dropped
 (`f8a08bb`).
+
+## Closed — feat/walltime-01
+
+**#1 `.R1.` FASTQ names** — Two bugs found and fixed. The rename `case`
+tested the whole path, so a dot-named file in a bcl2fastq `Sample_R1_...`
+folder took the `_R1_` branch and aborted; it now tests the file name.
+The `find` pattern needed a character between `R1.` and `.fastq.gz`, so
+`<name>.R1.fastq.gz` was never found; a second `-name` now catches it.
+Verified with `PEMAP_DRYRUN=1` on `s1.R1.fastq.gz` and
+`s2.R1.L002.fastq.gz` in a `Sample_R1_FP` folder; set01 (`_R1_`) gives
+the same 17 pairs as before.

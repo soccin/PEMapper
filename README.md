@@ -66,6 +66,12 @@ large:
 
 `-L` sends all of them to `cmobic_cpu` regardless of size; use it for WGS.
 
+Do not use `PEMAP_TIME_OVERRIDE` to give jobs more time. It sets one
+walltime for every job, and Slurm rejects at submit any job whose
+walltime is over its partition's limit (1:55 on `cpushort`, 2:55 on
+`cmobic_short`). `pipe.sh` then stops partway, with some jobs queued.
+Use `-L` instead.
+
 Every run writes `out___M/<genome>/<sample>/RUNSTATS.tsv`, one row per
 job with its input size and elapsed time, so the thresholds can be
 checked against real runs:

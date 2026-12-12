@@ -262,7 +262,12 @@ under `/bin/sh`.
   (`-t 3-00:00:00`). All three are overridable with `PEMAP_PARTITION_*`
   and `PEMAP_TIME_*`; `PEMAP_TIME_OVERRIDE` replaces the walltime for
   every job. `EnforcePartLimits=ALL`, so an over-limit job is rejected at
-  submit, not queued. `QRUN` only maps a class to a partition; `pipe.sh`
+  submit, not queued. That makes `PEMAP_TIME_OVERRIDE` unsafe above the
+  smallest partition limit in use: over 1:55 the `SHORT` jobs on
+  `cpushort` are rejected, and since `feat/walltime-01` put most heavy
+  steps in `MEDIUM`, over 2:55 those are rejected too. The failed
+  `sbatch` exits `pipe.sh` with the earlier jobs already queued. To give
+  the heavy steps more time, use `-L` or `PEMAP_TIME_MEDIUM` instead. `QRUN` only maps a class to a partition; `pipe.sh`
   picks the class. `bwa mem` and the picard sort/merge/stats/MD steps are
   `MEDIUM` unless their input is large or `-L` was given (see "Time
   classes and run statistics"); `cutadapt` is always `MEDIUM`; transpose,
@@ -348,11 +353,16 @@ it:
 
 Per FASTQ pair, in `$SCRATCH`:
 
-1. `find -L` locates R1 files with `*[_.]R1[_.]*.fastq.gz`. R2 is derived by
+1. `find -L` locates R1 files with `*[_.]R1[_.]*.fastq.gz` or
+   `*.R1.fastq.gz` (the first needs a character between `R1.` and
+   `.fastq.gz`). R2 is derived by
    stripping an anchored suffix tag and appending its R2 form: `_R1_<digits>`
    for underscore names, the **rightmost** `.R1.` before `.fastq.gz` for
-   dot-separated ones. Anchoring at the suffix is what keeps a sample name or
-   parent directory containing `R1` from being rewritten. A name that matches
+   dot-separated ones. Which form applies is decided on the file name, not
+   the path, so a `Sample_R1_...` folder does not send a dot-named file
+   down the underscore branch. Anchoring at the suffix is what keeps a
+   sample name or parent directory containing `R1` from being rewritten.
+   A name that matches
    the `find` pattern but neither anchor is fatal -- without that check the
    strip is a no-op and R2 comes back equal to R1. A missing R2 is fatal.
    The read-group `PU` is the filename with that same tag stripped.
@@ -631,4 +641,5 @@ BAM's `@PG` record.
   run them by hand.
 - `bin/picardV2` and `bin/picard.local` are now byte-identical apart from
   two blank lines, since `picardV2`'s `LSF` branch was removed. Collapsing
-  them to one wrapper means editing four `pipe.sh` call sites; not done.
+  them to one wrapper means changing the two `picardV2` call sites in
+  `pipe.sh` (ISSUES #5); not done.
