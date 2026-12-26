@@ -100,7 +100,10 @@ Single sample (one or more FASTQ directories):
 - `-D` or `--skip-md` skips MarkDuplicates; the merged `<S>.bam` is the
   final BAM and the output folder gets the suffix `__NoMD`. The bash
   builtin `getopts` has no long options, so the optstring holds `-:` and
-  a `-)` case checks `$OPTARG`; any other long option prints the usage.
+  a `-)` case checks `$OPTARG`; any other long option is a usage error.
+  `pipe.sh` rejects `-skip-md` before `getopts` runs, because `getopts`
+  would read it as `-s kip-md`.
+- A usage error exits 1, in the batch script too; `-h` exits 0.
 - Multiple sample dirs may be passed as separate args or `;`-separated.
 
 Batch over a mapping file:
@@ -477,7 +480,7 @@ anything runnable**:
   `/juno/depot` paths.
 
 `pipe.sh -g` and the "Not Defined" fallback both call `listGenomes`
-(`pipe.sh:43`), which is `find -L ... -maxdepth 1 -type f`, so the two
+in `pipe.sh`, which is `find -L ... -maxdepth 1 -type f`, so the two
 archive directories are not listed as genomes. The genome lookup itself
 tests `-f`, not `-e`, so naming an archive directory gives the "Not
 Defined" message instead of trying to `source` a directory.

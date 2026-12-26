@@ -26,6 +26,8 @@ Tool and reference versions are in `VERSIONS.md`. Open work is in
   whichever partition is free first.
 - `jobs.tsv` gains two columns, `CLASS` and `INPUT_BYTES`. `checkRun.sh`
   still reads only the first three.
+- Usage errors in `pipe.sh` and `runPEMapperMultiDirectories.sh` (unknown
+  option, wrong number of arguments) exit 1. They exited 0.
 
 ### Added
 

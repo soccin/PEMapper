@@ -32,7 +32,7 @@ function usage {
     echo "       skip MarkDuplicates. The merged <SAMPLE>.bam is the final BAM and"
     echo "       the output folder name ends in __NoMD"
     echo
-    exit
+    exit "$1"
 }
 
 #
@@ -48,6 +48,17 @@ BWA_OPTS="-M"
 SAMPLENAME="__NotDefined"
 FORCE_LONG=no
 SKIP_MD=no
+
+#
+# With one dash, getopts reads -skip-md as "-s kip-md": the sample would be
+# named kip-md and MarkDuplicates would run.
+#
+for ARG in "$@"; do
+    if [ "$ARG" == "-skip-md" ]; then
+        echo "pipe.sh: unknown option -skip-md; use --skip-md or -D"
+        usage 1
+    fi
+done
 
 #
 # getopts has no long options. "-:" makes it read --skip-md as option "-"
@@ -75,12 +86,13 @@ while getopts "s:hgb:t:LD-:" opt; do
                     SKIP_MD=yes
                     ;;
                 *)
-                    usage
+                    echo "pipe.sh: unknown option --$OPTARG"
+                    usage 1
                     ;;
             esac
             ;;
         h)
-            usage
+            usage 0
             ;;
         g)
             echo Currently defined genomes
@@ -90,14 +102,14 @@ while getopts "s:hgb:t:LD-:" opt; do
             exit
             ;;
         \?)
-            usage
+            usage 1
             ;;
     esac
 done
 
 shift $((OPTIND - 1))
 if [ "$#" -lt "2" ]; then
-    usage
+    usage 1
 fi
 
 BWA_OPTS=$(echo $BWA_OPTS | perl -pe "s/^\s+//")

@@ -10,7 +10,7 @@ fi
 
 function usage {
     echo "usage runPEMapperMultiDirectories.sh [-t TAG] [-L] [-D|--skip-md] GENOME MAPPING_FILE"
-    exit
+    exit "$1"
 }
 
 TAG=qPEMAP
@@ -32,12 +32,13 @@ while getopts "t:LD-:" opt; do
                     MD_OPT="-D"
                     ;;
                 *)
-                    usage
+                    echo "runPEMapperMultiDirectories.sh: unknown option --$OPTARG"
+                    usage 1
                     ;;
             esac
             ;;
         \?)
-            usage
+            usage 1
             ;;
     esac
 done
@@ -45,7 +46,7 @@ done
 shift $((OPTIND - 1))
 
 if [ "$#" -ne 2 ]; then
-    usage
+    usage 1
 fi
 
 GENOME=$1
