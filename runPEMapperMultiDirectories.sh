@@ -8,17 +8,36 @@ if [ ! -e $SDIR/bin/venv/bin/activate ]; then
 fi
 
 
+function usage {
+    echo "usage runPEMapperMultiDirectories.sh [-t TAG] [-L] [-D|--skip-md] GENOME MAPPING_FILE"
+    exit
+}
+
 TAG=qPEMAP
 LONG_OPT=""
-while getopts "t:L" opt; do
+MD_OPT=""
+
+# "-:" is how getopts reads --skip-md; see pipe.sh.
+while getopts "t:LD-:" opt; do
     case $opt in
         t)  TAG=$OPTARG
             ;;
         L)  LONG_OPT="-L"
             ;;
+        D)  MD_OPT="-D"
+            ;;
+        -)
+            case $OPTARG in
+                skip-md)
+                    MD_OPT="-D"
+                    ;;
+                *)
+                    usage
+                    ;;
+            esac
+            ;;
         \?)
-            echo "usage runPEMapperMultiDirectories.sh [-t TAG] [-L] GENOME MAPPING_FILE"
-            exit
+            usage
             ;;
     esac
 done
@@ -26,8 +45,7 @@ done
 shift $((OPTIND - 1))
 
 if [ "$#" -ne 2 ]; then
-    echo "usage runPEMapperMultiDirectories.sh [-t TAG] [-L] GENOME MAPPING_FILE"
-    exit
+    usage
 fi
 
 GENOME=$1
@@ -46,7 +64,7 @@ for sample in $(cat $MAPPING | cut -f2 | sort | uniq); do
     echo "========================================"
     echo $sample;
     cat $MAPPING | awk -v S=$sample '$2==S{print $4}' \
-        | xargs $SDIR/pipe.sh -t $TAG $LONG_OPT -s $sample $GENOME
+        | xargs $SDIR/pipe.sh -t $TAG $LONG_OPT $MD_OPT -s $sample $GENOME
     echo "done with $sample"
     echo "========================================"
 
