@@ -29,6 +29,13 @@ Tool and reference versions are in `VERSIONS.md`. Open work is in
 - Usage errors in `pipe.sh` and `runPEMapperMultiDirectories.sh` (unknown
   option, wrong number of arguments) exit 1. They exited 0.
 
+### Fixed
+
+- `runPEMapperMultiDirectories.sh` took the sample column by tab but the
+  FASTQ folder column by any whitespace, so a space inside an earlier
+  column lost the sample. Both now split on tabs. A sample with no FASTQ
+  folder prints an `ERROR` line, and the batch goes on.
+
 ### Added
 
 - **`-L` on `pipe.sh` and `runPEMapperMultiDirectories.sh`** puts every
