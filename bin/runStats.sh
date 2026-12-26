@@ -23,7 +23,8 @@
 #   STEP           job name less the run tag and the per-pair uuid:
 #                  MAP_01 clip, MAP_02 bwa, MAP_03 read-group sort,
 #                  04__MERGE, 05__STATS.as, 05__STATS (insert size),
-#                  05__MD, 06__POST, 07b_CLEANUP
+#                  05__MD, 06__POST, 07b_CLEANUP. No 05__MD or
+#                  07b_CLEANUP rows for a run with pipe.sh -D|--skip-md
 #   JOBID
 #   CLASS          SHORT, MEDIUM or LONG, as pipe.sh chose it
 #   INPUT_BYTES    gzipped FASTQ bytes the class was chosen from: R1+R2

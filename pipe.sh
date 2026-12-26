@@ -21,15 +21,18 @@ TAG=qPEMAP
 COMMAND_LINE=$*
 function usage {
     echo
-    echo "usage: $PIPENAME/pipe.sh [-s SAMPLENAME] [-t TAG] [-b BWAFLAG] [-L] GENOME SAMPLEDIR"
+    echo "usage: $PIPENAME/pipe.sh [-s SAMPLENAME] [-t TAG] [-b BWAFLAG] [-L] [-D|--skip-md] GENOME SAMPLEDIR"
     echo "version=$SCRIPT_VERSION"
     echo "    -g ListGenomes"
     echo "    -L run clip, bwa, sort, merge, stats and MarkDuplicates in the LONG"
     echo "       (3 day) class whatever the input size. Without it they are"
     echo "       LONG only above PEMAP_LONG_PAIR_GB per FASTQ pair or"
     echo "       PEMAP_LONG_SAMPLE_GB per sample (gzipped; default 6 and 40)"
+    echo "    -D, --skip-md"
+    echo "       skip MarkDuplicates. The merged <SAMPLE>.bam is the final BAM and"
+    echo "       the output folder name ends in __NoMD"
     echo
-    exit
+    exit "$1"
 }
 
 #
@@ -44,7 +47,24 @@ function listGenomes {
 BWA_OPTS="-M"
 SAMPLENAME="__NotDefined"
 FORCE_LONG=no
-while getopts "s:hgb:t:L" opt; do
+SKIP_MD=no
+
+#
+# With one dash, getopts reads -skip-md as "-s kip-md": the sample would be
+# named kip-md and MarkDuplicates would run.
+#
+for ARG in "$@"; do
+    if [ "$ARG" == "-skip-md" ]; then
+        echo "pipe.sh: unknown option -skip-md; use --skip-md or -D"
+        usage 1
+    fi
+done
+
+#
+# getopts has no long options. "-:" makes it read --skip-md as option "-"
+# with the argument "skip-md".
+#
+while getopts "s:hgb:t:LD-:" opt; do
     case $opt in
         s)
             SAMPLENAME=$OPTARG
@@ -57,8 +77,22 @@ while getopts "s:hgb:t:L" opt; do
         L)
             FORCE_LONG=yes
             ;;
+        D)
+            SKIP_MD=yes
+            ;;
+        -)
+            case $OPTARG in
+                skip-md)
+                    SKIP_MD=yes
+                    ;;
+                *)
+                    echo "pipe.sh: unknown option --$OPTARG"
+                    usage 1
+                    ;;
+            esac
+            ;;
         h)
-            usage
+            usage 0
             ;;
         g)
             echo Currently defined genomes
@@ -68,14 +102,14 @@ while getopts "s:hgb:t:L" opt; do
             exit
             ;;
         \?)
-            usage
+            usage 1
             ;;
     esac
 done
 
 shift $((OPTIND - 1))
 if [ "$#" -lt "2" ]; then
-    usage
+    usage 1
 fi
 
 BWA_OPTS=$(echo $BWA_OPTS | perl -pe "s/^\s+//")
@@ -420,6 +454,12 @@ if [ "$NO_CLIP" == "Yes" ]; then
 
 fi
 
+if [ "$SKIP_MD" == "yes" ]; then
+
+    OUTDIR=${OUTDIR}__NoMD
+
+fi
+
 OUTDIR=$OUTDIR/$GENOME_NAME/$SAMPLENAME
 mkdir -p $OUTDIR
 echo OUTDIR=$OUTDIR >> $PEMAP_RUNDIR/RUNINFO
@@ -432,6 +472,7 @@ echo SAMPLE_BYTES=$SAMPLE_BYTES SAMPLE_CLASS=$SAMPLE_CLASS
 
 {
     echo FORCE_LONG=$FORCE_LONG
+    echo SKIP_MD=$SKIP_MD
     echo PEMAP_LONG_PAIR_GB=$PEMAP_LONG_PAIR_GB
     echo PEMAP_LONG_SAMPLE_GB=$PEMAP_LONG_SAMPLE_GB
     echo SAMPLE_BYTES=$SAMPLE_BYTES
@@ -471,14 +512,23 @@ INS_ID=$JOBID
 #     I=$OUTDIR/${SAMPLENAME}.bam O=$OUTDIR/${SAMPLENAME}___WGS.txt \
 #     R=$GENOME_FASTA
 
-QRUN 2 ${TAG}__05__MD HOLD $MERGE_ID VMEM 32 $SAMPLE_CLASS \
-    picardV2 MarkDuplicates USE_JDK_INFLATER=TRUE USE_JDK_DEFLATER=TRUE \
-    I=$OUTDIR/${SAMPLENAME}.bam \
-    O=$OUTDIR/${SAMPLENAME}___MD.bam \
-    M=$OUTDIR/${SAMPLENAME}___MD.txt \
-    CREATE_INDEX=true \
-    R=$GENOME_FASTA
-MD_ID=$JOBID
+#
+# With -D|--skip-md there is no MarkDuplicates and the merged BAM is the
+# final BAM. __07b_CLEANUP below deletes the merged BAM, so it must be
+# skipped too; keep the two conditions the same.
+#
+if [ "$SKIP_MD" == "no" ]; then
+
+    QRUN 2 ${TAG}__05__MD HOLD $MERGE_ID VMEM 32 $SAMPLE_CLASS \
+        picardV2 MarkDuplicates USE_JDK_INFLATER=TRUE USE_JDK_DEFLATER=TRUE \
+        I=$OUTDIR/${SAMPLENAME}.bam \
+        O=$OUTDIR/${SAMPLENAME}___MD.bam \
+        M=$OUTDIR/${SAMPLENAME}___MD.txt \
+        CREATE_INDEX=true \
+        R=$GENOME_FASTA
+    MD_ID=$JOBID
+
+fi
 
 # if [ "$DBSNP" != "" ]; then
 #     QRUN 2 ${TAG}__05__STATS.oxog HOLD $MERGE_ID VMEM 32 $SAMPLE_CLASS \
@@ -510,8 +560,13 @@ QRUN 1 ${TAG}__06__POST HOLD $ASTAT_ID SHORT \
 # QRUN 1 ${TAG}__07a_CLEANUP HOLD $MERGE_ID SHORT \
 #      rm -rf $SCRATCH
 
-QRUN 1 ${TAG}__07b_CLEANUP HOLD $MD_ID SHORT \
-     rm -rf $OUTDIR/${SAMPLENAME}.bam $OUTDIR/${SAMPLENAME}.bai
+# Not with -D|--skip-md: the merged BAM is then the only BAM.
+if [ "$SKIP_MD" == "no" ]; then
+
+    QRUN 1 ${TAG}__07b_CLEANUP HOLD $MD_ID SHORT \
+         rm -rf $OUTDIR/${SAMPLENAME}.bam $OUTDIR/${SAMPLENAME}.bai
+
+fi
 
 ##
 # The verdict on the whole run. HOLDANY is afterany, so this job runs

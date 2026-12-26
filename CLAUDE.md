@@ -89,7 +89,7 @@ adds it without a rebuild.
 Single sample (one or more FASTQ directories):
 
 ```bash
-./pipe.sh [-s SAMPLENAME] [-t TAG] [-b BWAFLAG] [-L] GENOME SAMPLEDIR [SAMPLEDIR ...]
+./pipe.sh [-s SAMPLENAME] [-t TAG] [-b BWAFLAG] [-L] [-D|--skip-md] GENOME SAMPLEDIR [SAMPLEDIR ...]
 ./pipe.sh -g                     # list genomes in lib/genomes
 ```
 
@@ -97,15 +97,22 @@ Single sample (one or more FASTQ directories):
 - `-b X` appends `-X` to `BWA_OPTS` (which starts as `-M`).
 - `-L` puts every heavy step in the `LONG` (3-day) class whatever the
   input size; see "Time classes and run statistics".
+- `-D` or `--skip-md` skips MarkDuplicates; the merged `<S>.bam` is the
+  final BAM and the output folder gets the suffix `__NoMD`. The bash
+  builtin `getopts` has no long options, so the optstring holds `-:` and
+  a `-)` case checks `$OPTARG`; any other long option is a usage error.
+  `pipe.sh` rejects `-skip-md` before `getopts` runs, because `getopts`
+  would read it as `-s kip-md`.
+- A usage error exits 1, in the batch script too; `-h` exits 0.
 - Multiple sample dirs may be passed as separate args or `;`-separated.
 
 Batch over a mapping file:
 
 ```bash
-./runPEMapperMultiDirectories.sh [-t TAG] [-L] GENOME MAPPING_FILE
+./runPEMapperMultiDirectories.sh [-t TAG] [-L] [-D|--skip-md] GENOME MAPPING_FILE
 ```
 
-`-L` is passed through to every `pipe.sh` call.
+`-L` and `-D` are passed through to every `pipe.sh` call.
 
 The mapping file is tab-delimited; column 2 is the sample name and column 4
 is the FASTQ directory. One `pipe.sh` invocation per distinct sample, with
@@ -192,7 +199,8 @@ about 5 MB, opens offline). Design points that are easy to break:
 - The reads bar splits `TOTAL_READS` into unique aligned, duplicate and
   unaligned. This relies on MarkDuplicates examining exactly the primary
   aligned reads (`2*READ_PAIRS_EXAMINED + UNPAIRED_READS_EXAMINED ==
-  PF_READS_ALIGNED`).
+  PF_READS_ALIGNED`). A `__NoMD` sample has no reads bar and blank
+  duplication columns; if no sample has MD, a note replaces the plot.
 - `qcReport` `exec`s the venv python, per "Exit status hygiene"; it
   exits 1 on a bad directory or when no metrics are found.
 
@@ -214,7 +222,8 @@ copied from there. Design points:
   `r_NNN/metrics/<genome>/<sample>/`. The genome level is in `metrics`
   too, so a sample mapped to two genomes does not overwrite itself.
 - Only `___MD.bam`/`___MD.bai` and the five picard files are copied;
-  `RUNSTATUS.txt` is checked but not delivered.
+  `RUNSTATUS.txt` is checked but not delivered. It does not deliver
+  `__NoMD` runs.
 - All samples are checked before anything is copied. Any missing file or
   a status other than `PEMAP STATUS: OK` aborts with every problem
   listed. It does not run `bin/checkRun.sh` itself; `RUNSTATUS.txt` is
@@ -294,7 +303,9 @@ time and threads it forward explicitly:
 - `ASTAT_ID`, `INS_ID`, `MD_ID` hold on `$MERGE_ID`
 - `__06__POST` holds on `$ASTAT_ID` alone; it only consumes `___AS.txt`,
   and the old `${TAG}__05__STATS*` glob also caught the InsertSize job
-- `__07b_CLEANUP` holds on `$MD_ID`
+- `__07b_CLEANUP` holds on `$MD_ID`. With `-D` neither the MD job nor
+  this one is submitted. They must be skipped together: `07b` deletes
+  the merged BAM, which is then the only BAM
 - `__08__STATUS` holds `HOLDANY` on `$PEMAP_ALL_IDS`
 
 Job names are therefore only for `squeue` legibility, **with two
@@ -383,23 +394,27 @@ Per FASTQ pair, in `$SCRATCH`:
 5. picard `AddOrReplaceReadGroups` -> per-pair coordinate-sorted BAM.
 
 Then per sample: `MergeSamFiles` -> `CollectAlignmentSummaryMetrics`,
-`CollectInsertSizeMetrics`, `MarkDuplicates` -> `transposeASMetrics.sh` ->
-`__08__STATUS`.
+`CollectInsertSizeMetrics`, `MarkDuplicates` (not with `-D`) ->
+`transposeASMetrics.sh` -> `__08__STATUS`.
 
 `SCRATCH` is `${PEMAP_SCRATCH_ROOT}/<DTS>/$(uuidgen -t)`, defaulting to
 `/scratch/core001/bic/$USER/PEMapper`. It must be on a shared filesystem
 because it holds the inter-job intermediates. It also holds `RUNLOG` with
 the resolved parameters. The `07a` job that removed it is **commented out
 in `pipe.sh`** for the duration of the port, per the user -- do not
-re-enable it. The `07b` job that removes the pre-MD BAM/BAI is active.
+re-enable it. The `07b` job that removes the pre-MD BAM/BAI is active,
+except with `-D`.
 
-Output goes to `out___<BWATAG>[__NoClip]/<GENOME_NAME>/<SAMPLENAME>/`, where
+Output goes to
+`out___<BWATAG>[__NoClip][__NoMD]/<GENOME_NAME>/<SAMPLENAME>/`, where
 `BWATAG` is `BWA_OPTS` with dashes stripped and spaces turned into underscores
 (so the default `-M` yields `out___M`) and `GENOME_NAME` is `basename $GENOME`,
 so the same sample mapped against two references does not collide. A path to a
 one-off config puts the *filename* there, not a catalog name. Products are
 `<S>___MD.bam`, `___MD.txt`, `___AS.txt`, `___ASt.txt` (transposed),
 `___INS.txt`, `___INSHist.pdf`, plus `RUNSTATUS.txt` and `RUNSTATS.tsv`.
+With `-D` the BAM is `<S>.bam` with `<S>.bai`, and there are no `___MD`
+files.
 
 ### Run artifacts
 
@@ -411,7 +426,7 @@ before the first `QRUN`. One directory per run, holding:
 | `<jobid>.out` | Slurm `-o` | job stdout+stderr, ending in `#PEMAP_EXIT=<rc>` |
 | `<jobid>.cmd` | `QRUN` | the resolved `sbatch` line; `--wrap` leaves no script artifact |
 | `jobs.tsv` | `QRUN` | `JOBID<TAB>JOBNAME<TAB>LOG<TAB>CLASS<TAB>INPUT_BYTES`, one line per submitted job; runs from before `feat/walltime-01` have only the first three |
-| `RUNINFO` | `pipe.sh` | sample, tag, genome, version, scratch, cwd, command line, `OUTDIR`, `FORCE_LONG`, both size thresholds, `SAMPLE_BYTES`, `SAMPLE_CLASS`, `SUBMIT_COMPLETE` |
+| `RUNINFO` | `pipe.sh` | sample, tag, genome, version, scratch, cwd, command line, `OUTDIR`, `FORCE_LONG`, `SKIP_MD`, both size thresholds, `SAMPLE_BYTES`, `SAMPLE_CLASS`, `SUBMIT_COMPLETE` |
 
 The old layout recomputed `SLURM.PEMAP/$D2/$D1/$$` from a fresh timestamp
 on **every** `QRUN` call, so one run's logs scattered across several
@@ -465,7 +480,7 @@ anything runnable**:
   `/juno/depot` paths.
 
 `pipe.sh -g` and the "Not Defined" fallback both call `listGenomes`
-(`pipe.sh:36`), which is `find -L ... -maxdepth 1 -type f`, so the two
+in `pipe.sh`, which is `find -L ... -maxdepth 1 -type f`, so the two
 archive directories are not listed as genomes. The genome lookup itself
 tests `-f`, not `-e`, so naming an archive directory gives the "Not
 Defined" message instead of trying to `source` a directory.

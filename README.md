@@ -39,7 +39,7 @@ Run from the directory you want the output in.
 One sample, from one or more FASTQ directories:
 
 ```bash
-./pipe.sh [-s SAMPLENAME] [-t TAG] [-b BWAFLAG] [-L] GENOME SAMPLEDIR [SAMPLEDIR ...]
+./pipe.sh [-s SAMPLENAME] [-t TAG] [-b BWAFLAG] [-L] [-D|--skip-md] GENOME SAMPLEDIR [SAMPLEDIR ...]
 ./pipe.sh -g                     # list genomes
 ```
 
@@ -47,8 +47,13 @@ A set of samples from a tab-delimited mapping file (column 2 is the
 sample name, column 4 the FASTQ directory):
 
 ```bash
-./runPEMapperMultiDirectories.sh [-t TAG] [-L] GENOME MAPPING_FILE
+./runPEMapperMultiDirectories.sh [-t TAG] [-L] [-D|--skip-md] GENOME MAPPING_FILE
 ```
+
+`-D` or `--skip-md` skips MarkDuplicates. The merged BAM `<S>.bam` is
+then the final BAM, with no duplicates flagged in it, and the output
+folder name ends in `__NoMD`. `-L` is described under QUEUES. Options go
+before `GENOME`.
 
 Set `PEMAP_DRYRUN=1` to print the `sbatch` lines and submit nothing.
 
@@ -109,10 +114,11 @@ running), so it can gate a downstream script.
 
 ## OUTPUT
 
-`out___<BWATAG>[__NoClip]/<GENOME_NAME>/<SAMPLENAME>/`. `BWATAG` is
+`out___<BWATAG>[__NoClip][__NoMD]/<GENOME_NAME>/<SAMPLENAME>/`. `BWATAG` is
 `BWA_OPTS` with the dashes stripped and spaces turned into underscores, so
-the default `-M` gives `out___M`, and `NO_CLIP=Yes` makes that
-`out___M__NoClip`. `GENOME_NAME` is `basename` of the genome argument: the
+the default `-M` gives `out___M`. `NO_CLIP=Yes` makes that
+`out___M__NoClip`, `-D` makes it `out___M__NoMD`, and both together give
+`out___M__NoClip__NoMD`. `GENOME_NAME` is `basename` of the genome argument: the
 catalog name for `human_b37`, but the *config filename* when a path to a
 one-off config is passed, so `/path/to/my_genome.sh` lands under
 `my_genome.sh`, not under the reference it names. The default `-M` with `human_b37` therefore gives
@@ -125,6 +131,9 @@ one-off config is passed, so `/path/to/my_genome.sh` lands under
 | `<S>___AS.txt`, `___ASt.txt` | alignment summary metrics, and transposed |
 | `<S>___INS.txt`, `___INSHist.pdf` | insert size metrics |
 | `RUNSTATUS.txt` | did every job in the run succeed |
+
+With `-D` there are no `___MD` files. The alignments are `<S>.bam` and
+`<S>.bai`, which a normal run deletes once `___MD.bam` is written.
 
 Job logs, the resolved `sbatch` lines, the job-id manifest and `RUNINFO`
 go to `SLURM.PEMAP/<timestamp>_<pid>_<sample>/`, one directory per run.
@@ -144,6 +153,8 @@ It reads `<S>___AS.txt`, `___MD.txt`, `___INS.txt` and `RUNSTATUS.txt`
 at any depth, and writes a summary table, bar charts of reads, alignment,
 duplication and median insert size, and the insert size distributions
 overlaid. plotly.js is embedded, so the file (about 5 MB) opens offline.
+For a `__NoMD` folder it warns that `___MD.txt` is missing and leaves the
+duplication values blank.
 It needs plotly in `bin/venv`; `bin/mkVenv` installs it, and a venv
 built before that needs `bin/venv/bin/pip install plotly` once.
 
@@ -172,6 +183,7 @@ r_NNN/metrics/<genome>/<sample>/<S>___{AS,ASt,MD,INS}.txt, ___INSHist.pdf
 Nothing is copied unless every sample's `RUNSTATUS.txt` says
 `PEMAP STATUS: OK` and all its files are present. The run is not
 registered with the bicdelivery database and no email is written.
+`deliveryBams.sh` does not deliver `__NoMD` runs.
 
 ## GENOMES
 
