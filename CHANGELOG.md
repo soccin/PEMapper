@@ -31,6 +31,12 @@ Tool and reference versions are in `VERSIONS.md`. Open work is in
 
 - **`-L` on `pipe.sh` and `runPEMapperMultiDirectories.sh`** puts every
   heavy step in `LONG` whatever the input size. Use it for WGS.
+- **`-D` / `--skip-md` on `pipe.sh` and `runPEMapperMultiDirectories.sh`**
+  skips MarkDuplicates and the `07b` job that deletes the merged BAM, so
+  `<S>.bam` is the final BAM. Output goes to a separate folder with the
+  suffix `__NoMD`, e.g. `out___M__NoMD`. `RUNINFO` and `RUNLOG` record
+  `SKIP_MD=`, `yes` or `no`, for every run. `deliveryBams.sh` does not
+  deliver these runs.
 - **Run statistics `bin/runStats.sh`.** The `__08__STATUS` job writes
   `RUNSTATS.tsv` next to `RUNSTATUS.txt`: per job, the step, class,
   input bytes, partition, time limit, CPUs, memory requested, elapsed
